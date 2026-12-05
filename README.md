@@ -22,10 +22,6 @@ Agricultural recognition depends on the visual evidence reaching the model. When
 
 The framework builds on a pretrained vision–language unfolding backbone. Observation-conditioned feature updates guide the reconstruction, feature-dependent routing selects expert priors, and overlapping spatial attention aggregates local context. Agricultural adaptation combines pixel reconstruction with clean-teacher semantic consistency and annotation-weighted regional detail supervision.
 
-<p align="center">
-  <img src="assets/architecture.png" width="100%" alt="AgriSR architecture: observation-conditioned unfolding, expert priors, and agricultural supervision">
-</p>
-
 ### What is included
 
 - **Model implementation** with the checkpoint-compatible observation, expert, and spatial-prior modules.
@@ -161,7 +157,6 @@ The evaluator reads FP32 sidecars when present and otherwise evaluates the saved
 ```text
 agrisr/          Model, training, inference, losses, and evaluation
 configs/        Network settings and the matched adaptation recipe
-assets/         Framework illustration
 results/        Main comparison table
 tests/          Numerical checks
 ```
