@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agrisr"
+version = "1.0.0"
+description = "Semantic-aware image restoration for robust crop disease recognition and detection"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "torch==2.5.1",
+  "torchvision==0.20.1",
+  "numpy==2.2.6",
+  "Pillow==12.3.0",
+  "einops>=0.6,<0.9",
+  "open-clip-torch==2.20.0",
+  "timm==1.0.29",
+  "scipy==1.15.3",
+  "scikit-image==0.25.2",
+]
+
+[project.optional-dependencies]
+metrics = ["lpips==0.1.4"]
+dev = ["pytest>=8,<9", "black>=24,<26"]
+
+[project.scripts]
+agrisr-infer = "agrisr.infer:main"
+agrisr-train = "agrisr.train:main"
+agrisr-evaluate = "agrisr.evaluate:main"
+
+[tool.setuptools.packages.find]
+include = ["agrisr*"]
+
+[tool.black]
+line-length = 100
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

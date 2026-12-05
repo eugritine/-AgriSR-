@@ -1,0 +1,56 @@
+{
+  "classes": [
+    "Early_blight",
+    "Healthy",
+    "Late_blight",
+    "Leaf Miner",
+    "Magnesium Deficiency",
+    "Nitrogen Deficiency",
+    "Pottassium Deficiency",
+    "Spotted Wilt Virus"
+  ],
+  "conditions": [
+    {
+      "key": "clean",
+      "kind": "clean",
+      "strength": 0
+    },
+    {
+      "key": "noise_25",
+      "kind": "noise",
+      "strength": 25
+    },
+    {
+      "key": "blur_1.5",
+      "kind": "blur",
+      "strength": 1.5
+    },
+    {
+      "key": "lowlight_2.2",
+      "kind": "lowlight",
+      "strength": 2.2
+    },
+    {
+      "key": "jpeg_40",
+      "kind": "jpeg",
+      "strength": 40
+    }
+  ],
+  "per_class": 32,
+  "updates": 320,
+  "source_per_update": 4,
+  "patch": 128,
+  "lambda_semantic": 0.0014476533783192426,
+  "lambda_detail": 0.34989075615625154,
+  "optimizer": {
+    "name": "AdamW",
+    "lr": 0.0001,
+    "weight_decay": 0.0001,
+    "betas": [
+      0.9,
+      0.999
+    ],
+    "eps": 1e-08,
+    "gradient_clip_norm": 1.0
+  }
+}

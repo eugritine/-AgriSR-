@@ -1,0 +1,37 @@
+{
+  "network": {
+    "de_dim": 7,
+    "dim": 48,
+    "num_blocks": [
+      4,
+      6,
+      6,
+      8
+    ],
+    "num_refinement_blocks": 4
+  },
+  "latent_operator": {
+    "rank": 8,
+    "layers": [
+      2,
+      5,
+      8,
+      11
+    ],
+    "view_mode": "native_five",
+    "bound_mode": "fused",
+    "degradation_tokens": true,
+    "spatial_diagonal": true,
+    "routed_pmms": true,
+    "spatial_prior": {
+      "window": 16,
+      "halo": 4,
+      "chunk": 256,
+      "residual_scale": 0.1
+    }
+  },
+  "priors": {
+    "clip_pretrained": "checkpoints/open_clip_pytorch_model.bin",
+    "baseline_clip_checkpoint": "checkpoints/clip_tuned.pth"
+  }
+}
