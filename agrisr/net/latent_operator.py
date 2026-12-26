@@ -1,10 +1,8 @@
-"""Original multiscale PMMs with observation-fixed linear attention operators.
+"""Multiscale restoration with observation-dependent linear operators.
 
-Each stage uses z=x-eta*A_y^T(A_y*x-E_i(y)), then its original transformer PMM.
-Query/channel attention is fixed by the observation branch, not the PGD variable.
-Internal CLIP Q/K attention also transports the latent variable spatially. The
-backprojection is the actual adjoint; no independent nonlinear phit network.
-The data-step size is normalized by the conditional operator bound.
+Each stage applies the transformer prior to x - eta * A_y^T(A_y x - E_i(y)).
+The observation fixes channel attention, CLIP supplies spatial attention,
+and the operator norm bound sets the step size.
 """
 
 from dataclasses import dataclass
@@ -30,7 +28,7 @@ from agrisr.net.spectral_operator import (
 
 
 def matrix_norm_bound(weight):
-    """||W||2 <= min(||W||F, ||(W^T W)^2||inf^(1/4)); no SVD needed."""
+    """Bound ||W||2 by min(||W||F, ||(W^T W)^2||inf^(1/4))."""
     matrix = weight.flatten(1)
     if matrix.dtype != torch.float64:
         matrix = matrix.float()
@@ -106,7 +104,7 @@ class ConsistentLatentGDM(nn.Module):
         self.linear = original.linear
         self.prompt_param = original.prompt_param
         self.de_dim = original.de_dim
-        # r is now an unconstrained step logit, not the original scalar multiplier.
+        # Store the step size in logit space.
         self.r = nn.Parameter(torch.zeros_like(original.r))
         self.spatial_strength = nn.Parameter(torch.zeros(()))
         self._norm_cache = None
@@ -135,7 +133,7 @@ class ConsistentLatentGDM(nn.Module):
     def make_state(self, observation, features, transport, field=None):
         batch, channels, height, width = observation.shape
         prompt = self.prompt(features, (height, width))
-        # Freeze the query *as a function of observed y*, so A_y(z) is linear in z.
+        # Using the observation for the query keeps A_y linear in the latent features.
         query = F.conv2d(observation, self.phi.qv.weight[:channels])
         query = F.conv2d(query, self.phi.qv_dwconv.weight[:channels], padding=1, groups=channels)
         key = self.phi.k_dwconv(self.phi.k(prompt))
@@ -163,7 +161,7 @@ class ConsistentLatentGDM(nn.Module):
                 self._norm_cache_key = cache_key
         else:
             static = self._norm_cache
-        # Each head is a separate channel block; use the largest induced-norm bound.
+        # The largest per-head bound controls the block-diagonal operator.
         channel_bound = (
             (attention.abs().sum(-1).amax(-1) * attention.abs().sum(-2).amax(-1)).sqrt().amax(-1)
         )
@@ -197,11 +195,7 @@ class ConsistentLatentGDM(nn.Module):
 
 
 class RoutedLatentPMM(nn.Module):
-    """Universal prior network f(z): its gate reads z only, never y/CLIP.
-
-    Training labels supervise experts/gates; inference dispatch is internal.
-    Each expert applies a learned proximal-style mapping.
-    """
+    """Route each image by channel means and standard deviations or by training group."""
 
     def __init__(self, original, channels, spatial_prior=False):
         super().__init__()
@@ -337,7 +331,7 @@ class LatentOperatorVLUNet(VLUNet):
         }
 
     def observation_pyramid(self, image):
-        """Exactly the original observation branch, including shared down1_2."""
+        """Match the backbone's observation path, including the shared down1_2."""
         one = self.patch_embed_i(image)
         two = self.down1_2(one)
         three = self.down2_3_i(two)
@@ -348,14 +342,10 @@ class LatentOperatorVLUNet(VLUNet):
         return dict(zip(self.stage_names, (one, two, three, latent, dec3, dec2, dec1, dec1)))
 
     def paired_operator_calibration(self, observation, clean, condition):
-        """Training-only feature calibration; no GT is used by forward().
+        """Fit each operator to map clean features to observed features.
 
-        Penalize ||A_y E_i(gt)-E_i(y)||^2 / mean(E_i(y)^2). E_i is the
-        original observation branch, used here as a clean-feature proxy, not
-        asserted equal to the unknown true intermediate PGD solution. Stop
-        gradients through both feature targets to avoid collapse by rescaling
-        that branch. Only the conditional operator/CLIP receives this loss.
-        Calibration aligns the conditional feature transform.
+        Detach both pyramids so the encoder cannot reduce the loss by rescaling
+        the targets. Normalize each residual by the observed feature energy.
         """
         with torch.no_grad():
             observed = self.observation_pyramid(observation)
@@ -375,11 +365,10 @@ class LatentOperatorVLUNet(VLUNet):
 
 
 def native_degradation_descriptors(image, grid=7):
-    """27 amplitude-preserving local statistics, computed before CLIP resizing.
+    """Compute 27 local statistics before resizing for CLIP.
 
-    Color means/std, three high-pass scales and four directional differences
-    retain weak degradation cues that semantic CLIP features may discard.
-    The descriptors summarize the observed image.
+    Each color channel contributes a mean, a standard deviation, three
+    high-pass responses and four directional differences.
     """
     if image.ndim != 4 or image.shape[1] != 3:
         raise ValueError("Expected BCHW RGB.")
@@ -394,7 +383,6 @@ def native_degradation_descriptors(image, grid=7):
         padded = F.pad(image, (1, 1, 1, 1), mode="replicate")
         shifted = padded[..., 1 + dy : 1 + dy + image.shape[-2], 1 + dx : 1 + dx + image.shape[-1]]
         energy.append(pool((image - shifted).square()).add(1e-8).sqrt())
-    # Preserve absolute noise magnitude in the descriptors.
     return (
         torch.cat([mean, torch.log1p(10 * std), *[torch.log1p(10 * x) for x in energy]], 1)
         .flatten(2)
@@ -450,11 +438,7 @@ class CLIPInternalBlock(nn.Module):
 
 
 def spatial_condition_views(image, patch=128, stride=96):
-    """Native five first, followed by enough native tiles to cover the image.
-
-    The first views retain the old global conditioning exactly. Remaining
-    tiles supply local fields with no uncovered holes or view-coordinate mix.
-    """
+    """Start with corner and center crops for global conditioning, then tile the image."""
     h, w = image.shape[-2:]
     image = F.pad(image, (0, max(0, patch - w), 0, max(0, patch - h)), mode="replicate")
     h, w = image.shape[-2:]

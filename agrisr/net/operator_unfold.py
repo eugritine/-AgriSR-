@@ -18,7 +18,7 @@ class LowRank(nn.Module):
 
 
 class OperatorCLIPBlock(nn.Module):
-    """Change internal Q/K and expose the *same* attention for RGB transport."""
+    """Reuse attention from the adapted queries and keys for RGB transport."""
 
     def __init__(self, block, width, rank):
         super().__init__()
@@ -73,7 +73,7 @@ def native_condition_views(image, patch=128):
 
 
 def merge_condition_fields(fields, positions, size):
-    """Blend local scalar fields; overlap weights sum to one at every pixel."""
+    """Blend overlapping fields with per-pixel normalized Hann weights."""
     batch, count, channels, patch, _ = fields.shape
     h, w = size
     window = torch.hann_window(

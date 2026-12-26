@@ -11,9 +11,6 @@ import numbers
 
 from einops import rearrange
 
-##########################################################################
-## Layer Norm
-
 
 def to_3d(x):
     return rearrange(x, "b c h w -> b (h w) c")
@@ -72,8 +69,7 @@ class LayerNorm(nn.Module):
         return to_4d(self.body(to_3d(x)), h, w)
 
 
-##########################################################################
-## Gated-Dconv Feed-Forward Network (GDFN)
+# Gated-Dconv Feed-Forward Network (GDFN)
 class FeedForward(nn.Module):
     def __init__(self, dim, ffn_expansion_factor, bias):
         super(FeedForward, self).__init__()
@@ -102,8 +98,7 @@ class FeedForward(nn.Module):
         return x
 
 
-##########################################################################
-## Multi-DConv Head Transposed Self-Attention (MDTA)
+# Multi-DConv Head Transposed Self-Attention (MDTA)
 class Attention(nn.Module):
     def __init__(self, dim, num_heads, bias):
         super(Attention, self).__init__()
@@ -140,8 +135,6 @@ class Attention(nn.Module):
         return out
 
 
-##########################################################################
-## Resizing modules
 class Downsample(nn.Module):
     def __init__(self, n_feat):
         super(Downsample, self).__init__()
@@ -168,8 +161,6 @@ class Upsample(nn.Module):
         return self.body(x)
 
 
-##########################################################################
-## Transformer Block
 class TransformerBlock(nn.Module):
     def __init__(self, dim, num_heads, ffn_expansion_factor, bias, LayerNorm_type):
         super(TransformerBlock, self).__init__()
@@ -186,8 +177,6 @@ class TransformerBlock(nn.Module):
         return x
 
 
-##########################################################################
-## Overlapped image patch embedding with 3x3 Conv
 class OverlapPatchEmbed(nn.Module):
     def __init__(self, in_c=3, embed_dim=48, bias=False):
         super(OverlapPatchEmbed, self).__init__()
@@ -313,8 +302,6 @@ class DUN_BaseBlock(nn.Module):
         return x, img
 
 
-##########################################################################
-##---------- VLU-Net -----------------------
 class VLUNet(nn.Module):
     def __init__(
         self,
@@ -348,8 +335,8 @@ class VLUNet(nn.Module):
             ffn_expansion_factor=ffn_expansion_factor,
         )
 
-        self.down1_2 = Downsample(dim)  ## From Level 1 to Level 2
-        self.down1_2_i = Downsample(dim)  ## From Level 1 to Level 2
+        self.down1_2 = Downsample(dim)
+        self.down1_2_i = Downsample(dim)
         self.encoder_level2 = DUN_BaseBlock(
             de_dim,
             stage=2,
@@ -359,8 +346,8 @@ class VLUNet(nn.Module):
             ffn_expansion_factor=ffn_expansion_factor,
         )
 
-        self.down2_3 = Downsample(int(dim * 2**1))  ## From Level 2 to Level 3
-        self.down2_3_i = Downsample(int(dim * 2**1))  ## From Level 2 to Level 3
+        self.down2_3 = Downsample(int(dim * 2**1))
+        self.down2_3_i = Downsample(int(dim * 2**1))
         self.encoder_level3 = DUN_BaseBlock(
             de_dim,
             stage=3,
@@ -370,8 +357,8 @@ class VLUNet(nn.Module):
             ffn_expansion_factor=ffn_expansion_factor,
         )
 
-        self.down3_4 = Downsample(int(dim * 2**2))  ## From Level 3 to Level 4
-        self.down3_4_i = Downsample(int(dim * 2**2))  ## From Level 3 to Level 4
+        self.down3_4 = Downsample(int(dim * 2**2))
+        self.down3_4_i = Downsample(int(dim * 2**2))
         self.latent = DUN_BaseBlock(
             de_dim,
             stage=4,
@@ -381,8 +368,8 @@ class VLUNet(nn.Module):
             ffn_expansion_factor=ffn_expansion_factor,
         )
 
-        self.up4_3 = Upsample(int(dim * 2**3))  ## From Level 4 to Level 3
-        self.up4_3_i = Upsample(int(dim * 2**3))  ## From Level 4 to Level 3
+        self.up4_3 = Upsample(int(dim * 2**3))
+        self.up4_3_i = Upsample(int(dim * 2**3))
         self.reduce_chan_level3 = nn.Conv2d(
             int(dim * 2**3), int(dim * 2**2), kernel_size=1, bias=bias
         )
@@ -399,8 +386,8 @@ class VLUNet(nn.Module):
             ffn_expansion_factor=ffn_expansion_factor,
         )
 
-        self.up3_2 = Upsample(int(dim * 2**2))  ## From Level 3 to Level 2
-        self.up3_2_i = Upsample(int(dim * 2**2))  ## From Level 3 to Level 2
+        self.up3_2 = Upsample(int(dim * 2**2))
+        self.up3_2_i = Upsample(int(dim * 2**2))
         self.reduce_chan_level2 = nn.Conv2d(
             int(dim * 2**2), int(dim * 2**1), kernel_size=1, bias=bias
         )
@@ -417,12 +404,9 @@ class VLUNet(nn.Module):
             ffn_expansion_factor=ffn_expansion_factor,
         )
 
-        self.up2_1 = Upsample(
-            int(dim * 2**1)
-        )  ## From Level 2 to Level 1  (NO 1x1 conv to reduce channels)
-        self.up2_1_i = Upsample(
-            int(dim * 2**1)
-        )  ## From Level 2 to Level 1  (NO 1x1 conv to reduce channels)
+        # Level 1 keeps both the upsampled and skip channels.
+        self.up2_1 = Upsample(int(dim * 2**1))
+        self.up2_1_i = Upsample(int(dim * 2**1))
 
         self.decoder_level1 = DUN_BaseBlock(
             de_dim,
@@ -450,7 +434,6 @@ class VLUNet(nn.Module):
 
         inp_enc_level1 = self.patch_embed(inp_img)
         inp_enc_level1_i = self.patch_embed_i(inp_img)
-        #
         out_enc_level1, o_img1 = self.encoder_level1(inp_enc_level1, inp_enc_level1_i, degradation)
 
         out_enc_level2, o_img2 = self.encoder_level2(

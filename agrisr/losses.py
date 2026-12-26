@@ -8,7 +8,7 @@ from torch.nn import functional as F
 
 
 def component_weights(mask, gamma=0.5, area_floor=9, max_weight=4.0):
-    """Normalize inverse-area weights on genuine full-image GT components, before cropping."""
+    """Compute inverse-area weights for connected components before cropping the mask."""
     labels, n = ndimage.label(mask, structure=np.ones((3, 3)))
     areas = np.bincount(labels.ravel())
     lookup = np.zeros(n + 1, dtype=np.float32)

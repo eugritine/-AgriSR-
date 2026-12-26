@@ -4,8 +4,6 @@
 
 ### Semantic-aware restoration for robust agricultural vision
 
-**Observation-conditioned updates · Adaptive expert priors · Regional detail supervision**
-
 [![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.5.1-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
 [![Task](https://img.shields.io/badge/Task-Restoration_%26_Detection-2D7D46)](#results)
@@ -18,21 +16,13 @@
 
 ## Overview
 
-Agricultural recognition depends on the visual evidence reaching the model. When noise obscures leaf texture and disease-associated structures, even a fixed detector can lose much of its localization ability. **AgriSR restores that evidence before recognition**, connecting image restoration with the diagnostic task it is meant to support.
+AgriSR restores noisy leaf photographs before disease classification or lesion detection. It uses a pretrained vision–language backbone, routes features to restoration experts, and applies attention over overlapping neighborhoods.
 
-The framework builds on a pretrained vision–language unfolding backbone. Observation-conditioned feature updates guide the reconstruction, feature-dependent routing selects expert priors, and overlapping spatial attention aggregates local context. Agricultural adaptation combines pixel reconstruction with clean-teacher semantic consistency and annotation-weighted regional detail supervision.
-
-### What is included
-
-- **Model implementation** with the checkpoint-compatible observation, expert, and spatial-prior modules.
-- **Training entry point** for pixel-only, semantic, detail, and combined objectives.
-- **Native-resolution inference** with overlapping tiles and optional FP32 outputs.
-- **Paired-image evaluation** for PSNR, SSIM, and LPIPS.
-- **Main experimental table** with full-precision values.
+Training combines pixel reconstruction with two signals from the data. A frozen classifier supplies predictions on clean images, and lesion masks give extra weight to local detail.
 
 ## Results
 
-On Tomato-Village, AgriSR combines strong reconstruction quality with improved downstream classification under Gaussian noise. The table uses the fixed seed-42 classifier on **702 test images**. AgriSR and U-Net values average three restoration fits; the comparison networks use their pretrained weights.
+The table reports reconstruction metrics and classification macro F1 under Gaussian noise on **702 Tomato-Village test images**. All methods use the same classifier (seed 42). AgriSR and U-Net scores average three training runs each. The other restoration models use pretrained weights.
 
 | Noise | Method | PSNR ↑ | SSIM ↑ | LPIPS ↓ | Macro-F1 ↑ |
 |:--|:--|--:|--:|--:|--:|
@@ -51,7 +41,7 @@ On Tomato-Village, AgriSR combines strong reconstruction quality with improved d
 | | DCBDNet | 31.33 | 0.8736 | 0.1372 | 36.88 |
 | | **AgriSR** | **33.98** | **0.9019** | 0.1351 | **50.65** |
 
-F1 is shown as a percentage. The [machine-readable main table](results/main_results.csv) retains the original precision, together with clean-input controls. Models retain their respective pretraining and adaptation recipes.
+Macro F1 is a percentage. [Full-precision results](results/main_results.csv) include the clean-input baseline.
 
 For disease-region detection on **99 photographs with 931 annotated regions**, AgriSR raises severe-noise YOLOv8n mAP50–95 from **2.46% to 13.66%**, compared with **7.30%** using a U-Net frontend. The corresponding clean-input score is **18.30%**.
 
@@ -81,7 +71,7 @@ checkpoints/
   agrisr_full_seed42.pt
 ```
 
-Obtain the CLIP backbone from [LAION](https://huggingface.co/laion/CLIP-ViT-B-32-laion2B-s34B-b79K) and the conditioning adapters from the [VLU-Net release](https://github.com/xianggkl/VLU-Net#environment-installation). The project-specific `epoch010.pt` and AgriSR adaptation download links are pending. Training also uses a frozen ResNet-18 teacher checkpoint containing `model` and `classes`.
+Obtain the CLIP backbone from [LAION](https://huggingface.co/laion/CLIP-ViT-B-32-laion2B-s34B-b79K) and the conditioning adapters from the [VLU-Net release](https://github.com/xianggkl/VLU-Net#environment-installation). Download links for `epoch010.pt` and `agrisr_full_seed42.pt` are pending. The `semantic` and `full` training runs also require a frozen ResNet-18 teacher checkpoint containing `model` and `classes`.
 
 ## Inference
 
@@ -103,7 +93,7 @@ Inference preserves the original image size. Tiles are clipped to [0, 1] and com
 
 ## Training
 
-AgriSR adapts **24 spatial-prior modules**, totaling **6,288,048 parameters**, while retaining the pretrained backbone and routing weights. The matched training recipe uses **320 AdamW updates**, each accumulating four source-image pairs and one annotated region crop.
+AgriSR trains **24 spatial-prior modules** (**6,288,048 parameters**) and freezes the backbone and routing weights. Each of the **320 AdamW updates** uses four source-image pairs and one annotated region crop.
 
 ```bash
 python -m agrisr.train \
@@ -118,7 +108,9 @@ python -m agrisr.train \
   --output runs/full_seed42
 ```
 
-`--arm` selects `l1`, `semantic`, `detail`, or `full`. The matched seeds are **42, 123, and 2026**. The final update supplies the adaptation checkpoint. The fixed coefficients and class order are provided in `configs/training.json`. Each update divides the sum of four source losses and one auxiliary loss by four. Semantic consistency uses a clean-correct teacher mask and temperature 2; regional detail combines finite differences with a boundary-weighted Laplacian term.
+`--arm` selects `l1`, `semantic`, `detail`, or `full`. The runs use seeds **42, 123, and 2026**. The last update saves `final.pt` in the output directory. See `configs/training.json` for loss weights and class order.
+
+Each update divides the sum of four source losses and one auxiliary loss by four. The semantic loss uses temperature 2 and applies only when the teacher classifies the clean image correctly. The detail loss combines finite differences with a boundary-weighted Laplacian term.
 
 ## Data
 
@@ -150,7 +142,7 @@ python -m agrisr.evaluate \
   --lpips --device cuda
 ```
 
-The evaluator reads FP32 sidecars when present and otherwise evaluates the saved PNG. It uses scikit-image PSNR/SSIM and AlexNet LPIPS. Metric implementation and image precision belong to the evaluation configuration; the main table contains the recorded experiment values.
+The evaluator reads the FP32 `.npy` file when available and falls back to the PNG. It uses scikit-image for PSNR and SSIM, and AlexNet for LPIPS.
 
 ## Repository layout
 
@@ -165,4 +157,4 @@ Run the checks with `python -m unittest discover -s tests`.
 
 ## Acknowledgements
 
-AgriSR builds on [VLU-Net](https://github.com/xianggkl/VLU-Net), [Restormer](https://github.com/swz30/Restormer), and [OpenCLIP](https://github.com/mlfoundations/open_clip). The backbone implementation retains the corresponding module names for checkpoint compatibility. Dataset sources and access terms follow the original data releases.
+AgriSR builds on [VLU-Net](https://github.com/xianggkl/VLU-Net), [Restormer](https://github.com/swz30/Restormer), and [OpenCLIP](https://github.com/mlfoundations/open_clip). The backbone retains the original module names for checkpoint compatibility.

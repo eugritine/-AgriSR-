@@ -1,9 +1,7 @@
-"""Full-rank observation-conditioned U_y D_y(p) V_y^T latent operators.
+"""Observation-conditioned latent operators of the form U_y D_y(p) V_y^T.
 
-Two headwise Cayley rotations are orthogonal; native CLIP fields predict
-positive bounded singular gains. This preserves the data objective and PGD
-format while avoiding information loss through a rank-deficient forward map.
-The resulting transform acts in the learned feature space.
+Cayley rotations define U and V. Local CLIP features predict bounded
+positive gains for the diagonal of D at each position.
 """
 
 import copy
@@ -21,8 +19,7 @@ def cayley_rotation(raw):
 
 
 def rotation_singular_bounds(rotation):
-    # Bounds apply to the computed rotation too, allowing numerical deviation
-    # from orthogonality: eigenvalues(R^T R) lie within 1 +/- ||R^T R-I||inf.
+    # Account for roundoff by bounding the eigenvalues of R^T R by 1 +/- ||R^T R-I||inf.
     eye = torch.eye(rotation.shape[-1], device=rotation.device, dtype=rotation.dtype)
     error = (rotation.transpose(-2, -1) @ rotation - eye).abs().sum(-1).amax(-1)
     return (1 - error).clamp_min(0).sqrt(), (1 + error).sqrt()
@@ -57,8 +54,7 @@ class SpectralLatentGDM(nn.Module):
         if gain_limit <= 1:
             raise ValueError("Gain bound must exceed one.")
         self.channels = original.phi.project_out.weight.shape[0]
-        # Full-channel rotations can align the two learned latent bases;
-        # fixing separate attention heads would forbid cross-head alignment.
+        # A single head lets each rotation mix all channels.
         self.heads = 1
         per_head = self.channels
         self.log_gain_limit = math.log(gain_limit)
