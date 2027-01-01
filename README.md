@@ -1,160 +1,73 @@
-<div align="center">
-
 # AgriSR
 
-### Semantic-aware restoration for robust agricultural vision
+**Selective image restoration for recovering missed crop lesions and insects with fixed detectors**
 
-[![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![PyTorch](https://img.shields.io/badge/PyTorch-2.5.1-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
-[![Task](https://img.shields.io/badge/Task-Restoration_%26_Detection-2D7D46)](#results)
+AgriSR restores a photograph before detection when noise obscures small targets. A gate estimates noise from local color differences and sets the strength of the correction. Clear photographs pass straight to the detector. The detector sees one image and keeps its original weights.
 
-[Overview](#overview) · [Results](#results) · [Installation](#installation) · [Inference](#inference) · [Training](#training) · [Data](#data)
+[Run the code](#run-the-code) · [Model and training](docs/model.md) · [Detection results](#detection-results) · [Evaluation protocol](results/README.md)
 
-</div>
+![The same tomato leaf under three noise levels. From left to right the gate passes the image unchanged, blends it with the reconstruction, or uses the full reconstruction.](assets/gate.jpg)
 
----
+On this leaf, YOLO26n detected **23 of 35** annotated regions in the original photograph. At high noise it detected none. Restoration brought the count back to 23. Of these, **20** matched regions detected in the original photograph and three were new detections. We track individual annotations to tell these outcomes apart.
 
-## Overview
+## Detection results
 
-AgriSR restores noisy leaf photographs before disease classification or lesion detection. It uses a pretrained vision–language backbone, routes features to restoration experts, and applies attention over overlapping neighborhoods.
+The PlantSeg test set contains 99 tomato photographs and 931 annotated regions. We evaluated three detector families (YOLOv8n, YOLO11n and YOLO26n) at three Gaussian noise levels (σ = 15, 25 and 50). AgriSR achieved the highest average precision (AP) in all nine detector and noise combinations.
 
-Training combines pixel reconstruction with two signals from the data. A frozen classifier supplies predictions on clean images, and lesion masks give extra weight to local detail.
+| Detector input | AP (%) | Lost detections recovered (%) | Small-region recall (%) | Matches lost on originals |
+|:--|--:|--:|--:|--:|
+| Direct detection | 7.48 | — | 4.71 | 0 |
+| BRDNet | 15.66 | 73.93 | 17.35 | 807 |
+| DCBDNet | 16.20 | 74.71 | 16.66 | 36 |
+| DCANet | 16.25 | 75.91 | 17.56 | 29 |
+| **AgriSR** | **16.70** | **80.01** | **18.70** | **0** |
 
-## Results
+Small-region recall is measured at one false alarm per image on average. On the original photographs, the gate kept all 2,909 correct matches across nine detector fits. [All nine restoration baselines, confidence intervals and counting rules](results/README.md)
 
-The table reports reconstruction metrics and classification macro F1 under Gaussian noise on **702 Tomato-Village test images**. All methods use the same classifier (seed 42). AgriSR and U-Net scores average three training runs each. The other restoration models use pretrained weights.
+On a separate [AgroInsect test set](results/transfer.csv), YOLO11n detected 111 of 118 insects on the original images. At σ = 50, 24 remained detectable. AgriSR retained those 24 and recovered 85 of the 87 missed insects.
 
-| Noise | Method | PSNR ↑ | SSIM ↑ | LPIPS ↓ | Macro-F1 ↑ |
-|:--|:--|--:|--:|--:|--:|
-| σ25 | Degraded input | 20.38 | 0.2075 | 0.6151 | 16.19 |
-| | U-Net | 34.28 | 0.8890 | 0.1592 | 49.73 |
-| | Noise2Variance | 26.93 | 0.8073 | 0.4174 | 14.09 |
-| | FEUNet | 35.73 | 0.9118 | 0.1193 | 48.31 |
-| | DCANet | 35.87 | 0.9150 | 0.1036 | 50.51 |
-| | DCBDNet | 35.86 | 0.9144 | 0.1070 | 49.73 |
-| | **AgriSR** | **36.69** | **0.9301** | **0.0879** | **58.32** |
-| σ50 | Degraded input | 14.88 | 0.0905 | 0.9720 | 10.32 |
-| | U-Net | 30.60 | 0.7974 | 0.2576 | 24.65 |
-| | Noise2Variance | 25.34 | 0.7725 | 0.5052 | 9.56 |
-| | FEUNet | 31.22 | 0.8665 | 0.1790 | 34.17 |
-| | DCANet | 31.32 | 0.8739 | **0.1337** | 39.77 |
-| | DCBDNet | 31.33 | 0.8736 | 0.1372 | 36.88 |
-| | **AgriSR** | **33.98** | **0.9019** | 0.1351 | **50.65** |
+[![Four tomato disease examples comparing direct detection, nine restoration methods and AgriSR at the same noise level.](assets/comparison.jpg)](assets/comparison.jpg)
 
-Macro F1 is a percentage. [Full-precision results](results/main_results.csv) include the clean-input baseline.
+## Run the code
 
-For disease-region detection on **99 photographs with 931 annotated regions**, AgriSR raises severe-noise YOLOv8n mAP50–95 from **2.46% to 13.66%**, compared with **7.30%** using a U-Net frontend. The corresponding clean-input score is **18.30%**.
-
-## Installation
-
-Use Python 3.10 and install the PyTorch build appropriate for your CUDA environment, then install the project:
+To recalculate the table from the per-fit results, run the report with Python 3.10 or later. This step uses only the standard library.
 
 ```bash
-git clone https://github.com/eugritine/-AgriSR-.git
-cd ./-AgriSR-
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+git clone https://github.com/eugritine/-AgriSR-.git AgriSR
+cd AgriSR
+python results/report.py
 ```
 
-The CLIP interface is pinned to `open-clip-torch==2.20.0`. The loader combines the OpenCLIP ViT-B/32 checkpoint, VLU-Net conditioning adapters, the pretrained restoration backbone, and the agricultural spatial-prior weights.
-
-## Checkpoints
-
-Place the model files under `checkpoints/`:
-
-```text
-checkpoints/
-  open_clip_pytorch_model.bin
-  clip_tuned.pth
-  epoch010.pt
-  agrisr_full_seed42.pt
-```
-
-Obtain the CLIP backbone from [LAION](https://huggingface.co/laion/CLIP-ViT-B-32-laion2B-s34B-b79K) and the conditioning adapters from the [VLU-Net release](https://github.com/xianggkl/VLU-Net#environment-installation). Download links for `epoch010.pt` and `agrisr_full_seed42.pt` are pending. The `semantic` and `full` training runs also require a frozen ResNet-18 teacher checkpoint containing `model` and `classes`.
-
-## Inference
-
-Set the two CLIP checkpoint paths in `configs/model.json`, then restore a photograph or an entire directory:
+To inspect the gate on your own image and reproduce the paired confidence intervals, install NumPy and Pillow. Neither command needs trained weights.
 
 ```bash
-python -m agrisr.infer \
-  --config configs/model.json \
+python -m pip install numpy pillow
+python -m agrisr.inspect_gate path/to/leaf.jpg
+python results/recovery.py
+```
+
+The gate reports the estimated noise level, the restoration weight `alpha`, and the decision (`bypass`, `blend` or `full`). For PlantSeg image 1706, the three views above give weights of 0, 0.953 and 1.
+
+### Restore images
+
+Full inference requires the [checkpoint files](docs/model.md#checkpoints). The restoration backbone and fitted priors are not included in this release.
+
+```bash
+python -m pip install -e .
+agrisr-infer --input data/images --output outputs/restored \
   --backbone checkpoints/epoch010.pt \
-  --weights checkpoints/agrisr_full_seed42.pt \
-  --input data/images \
-  --output outputs/restored \
-  --device cuda \
-  --tile 128 --overlap 32 \
-  --save-float
+  --weights checkpoints/fit1.pt checkpoints/fit2.pt checkpoints/fit3.pt \
+  --device cuda --batch-size 4
 ```
 
-Inference preserves the original image size. Tiles are clipped to [0, 1] and combined with Hann-window weights. `--tile 0` selects a single padded forward pass. PNGs are intended for viewing; `--save-float` also stores the FP32 reconstruction for numerical evaluation.
+The three fits each process the original orientation and a horizontal reflection. AgriSR aligns the six reconstructions, averages them and applies the gate once. Use `--device cpu` for CPU inference. [Python interface, single-fit controls and training](docs/model.md)
 
-## Training
+![AgriSR architecture showing the gate, observation-conditioned reconstruction and a single detector input.](assets/architecture.jpg)
 
-AgriSR trains **24 spatial-prior modules** (**6,288,048 parameters**) and freezes the backbone and routing weights. Each of the **320 AdamW updates** uses four source-image pairs and one annotated region crop.
+## Examples and data
 
-```bash
-python -m agrisr.train \
-  --config configs/model.json \
-  --training-config configs/training.json \
-  --backbone checkpoints/epoch010.pt \
-  --teacher checkpoints/classifier_seed42.pt \
-  --source-manifest data/tomato_village.json \
-  --region-manifest data/plantseg.json \
-  --arm full --seed 42 \
-  --device cuda \
-  --output runs/full_seed42
-```
+- [Motivation](assets/motivation.jpg) · [Occlusion, low light, rain and fog](assets/conditions.jpg) · [Citrus canker](assets/citrus.jpg)
+- [Recovery by detector for all regions](assets/recovery.png) · [Small regions](assets/recovery-small.png)
+- [Dataset sources and image credits](results/README.md#datasets) · [Model dependencies](docs/model.md#implementation-credits)
 
-`--arm` selects `l1`, `semantic`, `detail`, or `full`. The runs use seeds **42, 123, and 2026**. The last update saves `final.pt` in the output directory. See `configs/training.json` for loss weights and class order.
-
-Each update divides the sum of four source losses and one auxiliary loss by four. The semantic loss uses temperature 2 and applies only when the teacher classifies the clean image correctly. The detail loss combines finite differences with a boundary-weighted Laplacian term.
-
-## Data
-
-Source classification uses Tomato-Village with eight classes and a retained split of 3,118 training, 662 validation, and 702 test images ([data paper](https://doi.org/10.1007/s00530-023-01158-y)). Region supervision uses aligned PlantSeg photographs and author-provided masks.
-
-Create JSON arrays with one record per image. Paths are relative to the manifest directory:
-
-```json
-[{"path": "images/leaf.jpg", "label": "Early_blight", "split": "train", "sha256": "<image byte SHA-256>"}]
-```
-
-For the region manifest, use:
-
-```json
-[{"image": "images/leaf.jpg", "mask": "masks/leaf.png", "mask_value": 1, "split": "train"}]
-```
-
-Keep the class order in `configs/training.json`, the original source hashes, and aligned mask geometry. Source training selects 32 images per class and pairs each with five fixed conditions, yielding 1,280 pairs. The auxiliary stream supplies 320 native 128 × 128 region crops. Dataset images are obtained from their original sources under the respective access and attribution terms.
-
-## Evaluation
-
-Place reference images under a directory with the same relative paths as the inputs:
-
-```bash
-python -m agrisr.evaluate \
-  --restored outputs/restored \
-  --reference data/reference \
-  --output outputs/quality.json \
-  --lpips --device cuda
-```
-
-The evaluator reads the FP32 `.npy` file when available and falls back to the PNG. It uses scikit-image for PSNR and SSIM, and AlexNet for LPIPS.
-
-## Repository layout
-
-```text
-agrisr/          Model, training, inference, losses, and evaluation
-configs/        Network settings and the matched adaptation recipe
-results/        Main comparison table
-tests/          Numerical checks
-```
-
-Run the checks with `python -m unittest discover -s tests`.
-
-## Acknowledgements
-
-AgriSR builds on [VLU-Net](https://github.com/xianggkl/VLU-Net), [Restormer](https://github.com/swz30/Restormer), and [OpenCLIP](https://github.com/mlfoundations/open_clip). The backbone retains the original module names for checkpoint compatibility.
+Run `python -m unittest discover -s tests` after installation to check gating, tile blending, feature updates, region losses and matching.

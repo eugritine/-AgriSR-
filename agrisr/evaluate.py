@@ -37,7 +37,7 @@ def main():
             clean = (
                 np.asarray(ImageOps.exif_transpose(image).convert("RGB"), dtype=np.float32) / 255
             )
-        # infer --save-float stores the exact CHW output beside the PNG.
+        # A stored CHW array preserves the full precision of the single-fit control.
         float_path = path.with_suffix(".npy")
         if float_path.is_file():
             restored = np.load(float_path, allow_pickle=False).transpose(1, 2, 0)

@@ -1,4 +1,4 @@
-"""AgriSR construction and checkpoint loading."""
+"""Construct a single restoration network. The detector-facing API is agrisr.AgriSR."""
 
 import copy
 import json
@@ -11,7 +11,7 @@ from agrisr.net.latent_operator import LatentConditionCLIP, LatentOperatorVLUNet
 from agrisr.weights import apply_partial
 
 
-class AgriSR(nn.Module):
+class RestorationNetwork(nn.Module):
     def __init__(self, config):
         super().__init__()
         options = copy.deepcopy(config["latent_operator"])
@@ -42,10 +42,14 @@ class AgriSR(nn.Module):
         return self.net(image, self.original_condition(image))
 
 
+# Keep the original module-level import usable by existing training scripts.
+AgriSR = RestorationNetwork
+
+
 def load_model(config, backbone, adaptation=None, device="cpu"):
     if isinstance(config, (str, Path)):
         config = json.loads(Path(config).read_text())
-    model = AgriSR(config)
+    model = RestorationNetwork(config)
     state = torch.load(backbone, map_location="cpu", weights_only=False)
     model.load_state_dict(state["model"], strict=True)
     model.eval().requires_grad_(False)

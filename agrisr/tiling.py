@@ -5,9 +5,11 @@ from torch.nn import functional as F
 
 
 @torch.inference_mode()
-def restore_tiled(model, image, tile=128, overlap=32, device="cuda"):
+def restore_tiled(model, image, tile=128, overlap=32, device="cuda", batch_size=1):
     if image.ndim != 3 or image.shape[0] != 3 or not 0 <= overlap < tile:
         raise ValueError("Expected RGB CxHxW and valid overlap")
+    if batch_size < 1:
+        raise ValueError("Expected a positive tile batch size")
     image = image.detach().cpu().float()
     _, height, width = image.shape
     bottom = max(0, tile - height)
@@ -31,22 +33,24 @@ def restore_tiled(model, image, tile=128, overlap=32, device="cuda"):
     weight = (window[:, None] * window[None, :])[None]
     output = torch.zeros_like(image)
     normalizer = torch.zeros((1, h, w))
-    tiles = 0
-    for top in starts(h):
-        for left in starts(w):
-            patch = image[:, top : top + tile, left : left + tile][None].to(device)
-            pred = model(patch)[0].float().cpu()
-            output[:, top : top + tile, left : left + tile] += pred * weight
-            normalizer[:, top : top + tile, left : left + tile] += weight
-            tiles += 1
+    windows = [(y, x) for y in starts(h) for x in starts(w)]
+    for i in range(0, len(windows), batch_size):
+        group = windows[i : i + batch_size]
+        batch = torch.stack([image[:, y : y + tile, x : x + tile] for y, x in group])
+        predictions = model(batch.to(device)).float().cpu()
+        if predictions.shape != batch.shape or not torch.isfinite(predictions).all():
+            raise ValueError("Expected a finite RGB reconstruction for each tile")
+        for pred, (y, x) in zip(predictions, group):
+            output[:, y : y + tile, x : x + tile] += pred * weight
+            normalizer[:, y : y + tile, x : x + tile] += weight
     if not (normalizer > 0).all():
         raise RuntimeError("Uncovered native pixels")
     return (output / normalizer)[:, :height, :width].clamp(0, 1), {
         "tile": tile,
         "overlap": overlap,
-        "tiles": tiles,
+        "tiles": len(windows),
         "native_height": height,
         "native_width": width,
-        "blend": "2D Hann window with1D floor.05, raw output blended before clipping",
+        "blend": "2D Hann window with a 0.05 floor per axis",
         "resized": False,
     }
